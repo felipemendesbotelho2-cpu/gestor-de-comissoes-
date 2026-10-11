@@ -2263,16 +2263,20 @@ function clienteAbrir(serviceId){
 }
 
 function clienteSucessoHtml(o){
-  const msg = `Olá! Acabei de agendar ${o.servico} para ${fmtDateBR(o.date)} às ${o.time} pelo site. Meu nome é ${o.nome}.`;
+  const msg = `Olá! Fiz o agendamento do procedimento ${o.servico} no dia ${fmtDateBR(o.date)} às ${o.time} através do sistema. Meu nome é ${o.nome}.`;
   return `
     <div class="bg-card dark:bg-ink-soft border border-line dark:border-[#293241] rounded-2xl p-6 text-center">
       <div class="w-12 h-12 rounded-full bg-accent-soft dark:bg-accent/15 text-accent mx-auto flex items-center justify-center text-2xl mb-3">✓</div>
-      <h2 class="text-base font-bold dark:text-white">Agendamento confirmado!</h2>
+      <h2 class="text-base font-bold dark:text-white">Agendamento feito no sistema!</h2>
       <p class="text-sm font-semibold mt-3 dark:text-white/90">${escapeHtml(o.servico)}</p>
       <p class="text-sm mono mt-1 dark:text-white/90">${WD_LONG[weekdayIdx(o.date)]}, ${fmtDateBR(o.date)} às ${escapeHtml(o.time)}</p>
       <p class="text-xs text-muted mt-1">com ${escapeHtml(o.profissional)}</p>
-      <a href="${whatsappLink(msg)}" target="_blank" rel="noopener" class="inline-block mt-5 text-xs font-semibold text-accent hover:underline">Avisar o studio no WhatsApp</a>
-      <button type="button" id="cli-novo" class="block w-full mt-4 border border-line dark:border-[#2C3949] dark:text-white text-sm font-semibold rounded-lg py-2.5 hover:border-accent transition">Fazer outro agendamento</button>
+      <p class="text-xs text-muted mt-4">Agora é só confirmar com a profissional pelo WhatsApp:</p>
+      <a href="${whatsappLink(msg)}" target="_blank" rel="noopener"
+         class="block w-full mt-2 bg-accent hover:opacity-90 transition text-white text-sm font-semibold rounded-lg py-3">
+        CONFIRMAR COM A PROFISSIONAL
+      </a>
+      <button type="button" id="cli-novo" class="block w-full mt-3 border border-line dark:border-[#2C3949] dark:text-white text-sm font-semibold rounded-lg py-2.5 hover:border-accent transition">Fazer outro agendamento</button>
     </div>`;
 }
 
