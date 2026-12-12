@@ -2917,6 +2917,35 @@ renderLogin = function(){ natalLoginOriginal(); natalEnfeitar(); };
 const natalRenderOriginal = render;
 render = function(){ document.body.classList.remove('natal'); return natalRenderOriginal(); };
 
+/* =====================================================================
+   CARDS EM DESTAQUE na página inicial
+   Para trocar os destaques, mude as palavras abaixo (parte do nome do serviço).
+   ===================================================================== */
+const DESTAQUES = ['sobrancelha', 'gel'];
+document.head.insertAdjacentHTML('beforeend', `<style>
+  .destaque{ position:relative; border:2px solid #c9a14a !important; animation:pulinho 2.4s ease-in-out infinite; box-shadow:0 8px 20px rgba(0,0,0,.25); }
+  .destaque::before{ content:'⭐ Destaque'; position:absolute; top:-10px; left:14px; background:#c9a14a; color:#fff; font-size:10px; font-weight:700; border-radius:99px; padding:2px 10px; }
+  .destaque:nth-child(2n){ animation-delay:1.2s; }
+  .destaque:hover{ animation-play-state:paused; }
+  .destaque:active{ transform:scale(.97); animation:none; }
+  @keyframes pulinho{ 0%,60%,100%{ transform:translateY(0); } 70%{ transform:translateY(-9px); } 80%{ transform:translateY(0); } 88%{ transform:translateY(-4px); } 95%{ transform:translateY(0); } }
+  @media (prefers-reduced-motion: reduce){ .destaque{ animation:none; } }
+</style>`);
+
+const destaqueLoginOriginal = renderLogin;
+renderLogin = function(){
+  destaqueLoginOriginal();
+  const grade = root.querySelector('.fade-in > .grid');
+  if(!grade) return;
+  const semAcento = t => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const cards = [...grade.children].filter(c => {
+    const nome = c.querySelector('.truncate');
+    return nome && DESTAQUES.some(p => new RegExp('\\b' + p).test(semAcento(nome.textContent)));
+  });
+  cards.forEach(c => c.classList.add('destaque'));
+  grade.prepend(...cards);
+};
+
   boot();
 </script>
 </body>
