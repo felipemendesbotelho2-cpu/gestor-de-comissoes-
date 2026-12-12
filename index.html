@@ -2618,6 +2618,305 @@ pagPatch('pageAdminReport', [
 ]);
 
 /* >>> a linha boot(); continua logo abaixo deste bloco <<< */
+/* =====================================================================
+   CÓDIGO E LINK DE CADA AGENDAMENTO
+   Cole este bloco INTEIRO logo ANTES da linha   boot();   (no final).
+   ===================================================================== */
+
+function codGerar(){
+  const letras = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // sem 0, O, 1, I, L
+  let codigo;
+  do{
+    codigo = Array.from(crypto.getRandomValues(new Uint8Array(8)), n => letras[n % letras.length]).join('');
+  }while(dbCache.bookings.some(b => b.codigo === codigo));
+  return codigo;
+}
+function codLink(codigo){ return location.origin + location.pathname + '?ag=' + codigo; }
+function codMensagem(b){
+  const nome = (b.clientName || '').split(' ')[0];
+  return `Olá, ${nome}! Seu agendamento no Studio Vitória Vieira:\n` +
+    `${getServiceName(b.serviceId)} em ${fmtDateBR(b.date)} às ${b.time}\n` +
+    `Código: ${b.codigo}\nAcompanhe aqui: ${codLink(b.codigo)}`;
+}
+
+/* agendamento feito pela cliente: ganha o código antes de salvar */
+const codSalvarOriginal = clienteSalvar;
+clienteSalvar = async function(){
+  dbCache.bookings.forEach(b => { if(!b.codigo) b.codigo = codGerar(); });
+  await codSalvarOriginal();
+};
+
+/* tela de sucesso: mostra o código e o link */
+const codSucessoOriginal = clienteSucessoHtml;
+clienteSucessoHtml = function(o){
+  const b = dbCache.bookings.find(x => x.codigo && x.date === o.date && x.time === o.time &&
+    x.clientName === o.nome && getUserName(x.employeeId) === o.profissional && x.status !== 'cancelado');
+  if(!b) return codSucessoOriginal(o);
+  return codSucessoOriginal(o) + `
+    <div class="mt-3 bg-card dark:bg-ink-soft border border-line dark:border-[#293241] rounded-2xl p-5 text-center">
+      <p class="text-xs text-muted">Código do seu agendamento</p>
+      <p class="text-2xl font-bold mono tracking-widest dark:text-white mt-1">${b.codigo}</p>
+      <a href="${whatsappLink(codMensagem(b), '55' + b.clientPhone)}" target="_blank" rel="noopener"
+         class="block mt-3 bg-accent text-white text-sm font-semibold rounded-lg py-3">Guardar o link no meu WhatsApp</a>
+      <button type="button" data-cod-copiar="${b.codigo}" class="block w-full mt-2 text-sm font-semibold text-accent">Copiar link</button>
+    </div>`;
+};
+
+/* botão na agenda do painel */
+function codBotaoHtml(b){
+  return `<button data-cod-enviar="${b.id}" class="text-xs font-semibold text-accent hover:underline">Enviar link à cliente</button>`;
+}
+pagPatch('pageAgenda', [
+  ["${actions.join('')}", "${b.status !== 'cancelado' ? codBotaoHtml(b) : ''}${actions.join('')}"],
+]);
+
+document.addEventListener('click', (e) => {
+  const enviar = e.target.closest('[data-cod-enviar]');
+  if(enviar){
+    const b = dbCache.bookings.find(x => x.id === enviar.dataset.codEnviar);
+    if(!b) return;
+    if(!b.clientPhone){ alert('Cadastre o WhatsApp da cliente (botão Editar) antes de enviar.'); return; }
+    if(!b.codigo){ b.codigo = codGerar(); persist(); } // agendamentos antigos ou feitos no painel
+    window.open(whatsappLink(codMensagem(b), '55' + b.clientPhone), '_blank');
+  }
+  const copiar = e.target.closest('[data-cod-copiar]');
+  if(copiar){
+    const link = codLink(copiar.dataset.codCopiar);
+    navigator.clipboard.writeText(link)
+      .then(() => { copiar.textContent = 'Link copiado ✓'; })
+      .catch(() => { prompt('Copie o link:', link); });
+  }
+});
+
+/* tela que a cliente vê ao abrir o link */
+function codTela(codigo){
+  const b = dbCache.bookings.find(x => x.codigo === codigo.trim().toUpperCase());
+  const linha = (rotulo, valor) => `
+    <div class="flex justify-between gap-3 py-2 border-t border-line dark:border-[#22303F] text-sm">
+      <span class="text-muted">${rotulo}</span><span class="font-semibold text-right dark:text-white">${escapeHtml(valor)}</span>
+    </div>`;
+  const corpo = b ? `
+      <h2 class="text-base font-bold dark:text-white mb-3">Seu agendamento</h2>
+      ${linha('Situação', b.status === 'cancelado' ? 'Cancelado' : 'Agendado')}
+      ${linha('Cliente', (b.clientName || '').split(' ')[0])}
+      ${linha('Serviço', getServiceName(b.serviceId))}
+      ${linha('Data', WD_LONG[weekdayIdx(b.date)] + ', ' + fmtDateBR(b.date))}
+      ${linha('Horário', b.time)}
+      ${linha('Profissional', getUserName(b.employeeId))}
+      ${linha('Valor', fmtBRL(b.value))}
+      ${linha('Código', b.codigo)}`
+    : `<p class="text-sm text-muted">Não encontrei esse agendamento. Confira o link ou fale com a gente.</p>`;
+
+  root.innerHTML = `
+    <div class="min-h-screen flex items-center justify-center px-5 py-8">
+      <div class="w-full max-w-md fade-in">
+        ${brandLogo()}
+        <div class="mt-4 bg-card dark:bg-ink-soft border border-line dark:border-[#293241] rounded-2xl p-5">${corpo}</div>
+        <a href="${whatsappLink('Olá! Quero falar sobre o meu agendamento de código ' + (b ? b.codigo : '') + '.')}" target="_blank" rel="noopener"
+           class="block mt-3 text-center bg-accent text-white text-sm font-semibold rounded-lg py-3">Remarcar ou tirar dúvida</a>
+        <a href="${location.pathname}" class="block mt-3 text-center text-sm font-semibold text-accent">Fazer um novo agendamento</a>
+      </div>
+    </div>`;
+}
+
+const codRenderOriginal = render;
+render = function(){
+  const codigo = new URLSearchParams(location.search).get('ag');
+  if(codigo && !currentUser) return codTela(codigo);
+  return codRenderOriginal();
+};
+
+/* >>> a linha boot(); continua logo abaixo deste bloco <<< */
+/* =====================================================================
+   SINAL DE 30% NO PIX (conferência manual)
+   ===================================================================== */
+const PIX = { chave: '63993008899', nome: 'Vitória Vieira', banco: 'Sicredi', percentual: 30, avisoMin: 30 };
+const PIX_REGRA = `Cancelamentos devem ser avisados com pelo menos ${PIX.avisoMin} minutos de antecedência: assim o sinal fica guardado para um novo agendamento. Sem esse aviso, o sinal é perdido por completo.`;
+
+function pixValor(valor){ return Math.round(Number(valor) * PIX.percentual) / 100; }
+/* '' (sem sinal) | pendente | confirmado | guardado | perdido | usado */
+function pixEstado(b){
+  if(!b.sinal) return '';
+  if(b.sinal === 'pendente' && pagRecebido(b) >= b.sinalValor) return b.status === 'cancelado' ? '' : 'confirmado';
+  return b.sinal;
+}
+
+/* agendamento novo da cliente nasce "aguardando pagamento" */
+const pixSalvarOriginal = clienteSalvar;
+clienteSalvar = async function(){
+  dbCache.bookings.forEach(b => {
+    if(b.origem === 'cliente' && !b.sinal && !b.codigo && Date.now() - Date.parse(b.createdAt) < 5 * 60 * 1000){
+      b.sinal = 'pendente';
+      b.sinalValor = pixValor(b.value);
+    }
+  });
+  await pixSalvarOriginal();
+};
+
+/* cartão com os dados do Pix */
+function pixCartaoHtml(b){
+  const msg = `Olá! Segue o comprovante do sinal de ${fmtBRL(b.sinalValor)}. Agendamento ${b.codigo}, ${fmtDateBR(b.date)} às ${b.time}.`;
+  return `
+    <div class="mt-3 bg-card dark:bg-ink-soft border-2 border-accent rounded-2xl p-5 text-center">
+      <p class="text-sm font-bold dark:text-white">Falta o sinal para confirmar</p>
+      <p class="text-2xl font-bold mono text-accent mt-1">${fmtBRL(b.sinalValor)}</p>
+      <p class="text-xs text-muted">${PIX.percentual}% do serviço</p>
+      <p class="text-xs text-muted mt-3">Chave Pix (celular)</p>
+      <p class="text-lg font-bold mono dark:text-white">${PIX.chave}</p>
+      <p class="text-xs text-muted">${PIX.nome} · ${PIX.banco}</p>
+      <button type="button" data-pix-copiar class="block w-full mt-3 border border-accent text-accent text-sm font-semibold rounded-lg py-2.5">Copiar chave Pix</button>
+      <a href="${whatsappLink(msg)}" target="_blank" rel="noopener" class="block mt-2 bg-accent text-white text-sm font-semibold rounded-lg py-3">Enviar comprovante</a>
+      <p class="text-xs text-muted mt-3">${PIX_REGRA}</p>
+    </div>`;
+}
+function pixDoAgendamento(o){
+  return dbCache.bookings.find(x => x.codigo && x.date === o.date && x.time === o.time &&
+    x.clientName === o.nome && x.status !== 'cancelado');
+}
+const pixSucessoOriginal = clienteSucessoHtml;
+clienteSucessoHtml = function(o){
+  const b = pixDoAgendamento(o);
+  return (b && pixEstado(b) === 'pendente' ? pixCartaoHtml(b) + '<div class="h-3"></div>' : '') + pixSucessoOriginal(o);
+};
+
+/* a regra aparece antes de a cliente confirmar */
+const pixAbrirOriginal = clienteAbrir;
+clienteAbrir = function(serviceId){
+  pixAbrirOriginal(serviceId);
+  const s = dbCache.services.find(x => x.id === serviceId);
+  const btn = document.getElementById('cli-confirmar');
+  if(s && btn) btn.insertAdjacentHTML('beforebegin',
+    `<p class="text-xs text-muted">Para confirmar o horário é necessário um sinal de <b>${fmtBRL(pixValor(s.price))}</b> (${PIX.percentual}%) no Pix. ${PIX_REGRA}</p>`);
+};
+
+/* link da cliente: situação do sinal */
+const pixTelaOriginal = codTela;
+codTela = function(codigo){
+  pixTelaOriginal(codigo);
+  const b = dbCache.bookings.find(x => x.codigo === codigo.trim().toUpperCase());
+  if(!b || !b.sinal) return;
+  const estado = pixEstado(b);
+  const situacao = [...root.querySelectorAll('span')].find(s => s.textContent === 'Situação')?.nextElementSibling;
+  const textos = { pendente: 'Aguardando pagamento do sinal', confirmado: 'Confirmado ✓',
+    guardado: 'Cancelado · sinal guardado', perdido: 'Cancelado · sinal perdido', usado: 'Cancelado · sinal já usado' };
+  if(situacao && textos[estado]) situacao.textContent = textos[estado];
+  if(estado === 'pendente' && b.status !== 'cancelado') situacao.closest('.rounded-2xl').insertAdjacentHTML('afterend', pixCartaoHtml(b));
+};
+
+/* painel: selo e botões na agenda */
+function pixCredito(b){
+  return dbCache.bookings.find(x => x.id !== b.id && x.sinal === 'guardado' && b.clientPhone && x.clientPhone === b.clientPhone);
+}
+function pixAgendaHtml(b){
+  const admin = currentUser && currentUser.role === 'admin';
+  const selo = (txt, cor) => `<span class="text-[11px] font-semibold rounded-full px-2.5 py-1 ${cor}">${txt}</span>`;
+  const botao = (attr, txt) => admin ? `<button ${attr}="${b.id}" class="text-xs font-semibold text-accent hover:underline">${txt}</button>` : '';
+  const estado = pixEstado(b);
+  let html = '';
+  if(estado === 'pendente' && b.status === 'agendado') html = selo('Aguardando Pix ' + fmtBRL(b.sinalValor), 'bg-gold-soft text-gold dark:bg-gold/15') + botao('data-pix-ok', 'Confirmar Pix');
+  if(estado === 'confirmado') html = selo('Sinal confirmado', 'bg-accent-soft text-accent dark:bg-accent/15');
+  if(estado === 'guardado') html = selo('Sinal guardado ' + fmtBRL(b.sinalValor), 'bg-sky-100 text-sky-700');
+  if(estado === 'perdido') html = selo('Sinal perdido ' + fmtBRL(b.sinalValor), 'bg-rose-100 text-rose-700');
+  const credito = b.status === 'agendado' && estado !== 'confirmado' && pixCredito(b);
+  if(credito) html += botao('data-pix-credito', 'Usar sinal guardado (' + fmtBRL(credito.sinalValor) + ')');
+  return html;
+}
+pagPatch('pageAgenda', [
+  ["${actions.join('')}", "${pixAgendaHtml(b)}${actions.join('')}"],
+]);
+
+document.addEventListener('click', async (e) => {
+  const copiar = e.target.closest('[data-pix-copiar]');
+  if(copiar){
+    navigator.clipboard.writeText(PIX.chave)
+      .then(() => { copiar.textContent = 'Chave copiada ✓'; })
+      .catch(() => { prompt('Copie a chave Pix:', PIX.chave); });
+  }
+  const ok = e.target.closest('[data-pix-ok]');
+  const usar = e.target.closest('[data-pix-credito]');
+  if(!ok && !usar) return;
+  const b = dbCache.bookings.find(x => x.id === (ok ? ok.dataset.pixOk : usar.dataset.pixCredito));
+  if(!b) return;
+  try{
+    if(ok){
+      if(!confirm(`Você conferiu no extrato o Pix de ${fmtBRL(b.sinalValor)} de ${b.clientName}?`)) return;
+      b.sinal = 'confirmado';
+      await pagRegistrar(b.id, Math.max(pagRecebido(b), b.sinalValor));
+    } else {
+      const antigo = pixCredito(b);
+      if(!antigo || !confirm(`Usar o sinal de ${fmtBRL(antigo.sinalValor)} neste agendamento?`)) return;
+      antigo.sinal = 'usado';
+      b.sinal = 'confirmado';
+      b.sinalValor = antigo.sinalValor;
+      await pagRegistrar(b.id, Math.max(pagRecebido(b), antigo.sinalValor));
+    }
+    await refreshApp();
+  }catch(err){ alert(err.message); }
+});
+
+/* cancelar: guarda ou perde o sinal */
+const pixStatusOriginal = DB.bookings.setStatus;
+DB.bookings.setStatus = async function(id, status){
+  const b = dbCache.bookings.find(x => x.id === id);
+  const antes = b ? pixEstado(b) : '';
+  const r = await pixStatusOriginal.call(DB.bookings, id, status);
+  if(!b) return r;
+  if(status === 'cancelado' && antes === 'confirmado'){
+    b.sinal = confirm(`A cliente avisou com ${PIX.avisoMin} minutos ou mais de antecedência?\n\nOK = sim, guardar o sinal\nCancelar = não, ela perde o sinal`) ? 'guardado' : 'perdido';
+    persist();
+  } else if(status === 'agendado' && (b.sinal === 'guardado' || b.sinal === 'perdido')){
+    b.sinal = 'confirmado';
+    persist();
+  }
+  return r;
+};
+
+/* =====================================================================
+   TEMA DE NATAL na página inicial (some sozinho depois de 6 de janeiro)
+   Para desligar antes, troque  true  por  false.
+   ===================================================================== */
+const NATAL_LIGADO = true;
+function natalNaEpoca(){
+  const d = new Date();
+  return NATAL_LIGADO && (d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() <= 6));
+}
+document.head.insertAdjacentHTML('beforeend', `<style>
+  body.natal{ background:linear-gradient(180deg,#4a0d14 0%,#6e131d 40%,#0f3d2e 100%) fixed; }
+  body.natal #natal-faixa{ text-align:center; margin-top:20px; color:#fff; }
+  body.natal #natal-faixa b{ display:block; font-size:1.35rem; color:#f6d98b; }
+  body.natal #natal-faixa span{ font-size:.8rem; opacity:.9; }
+  body.natal .text-muted.mt-6{ color:#f3e6e6; }
+  body.natal .text-muted.mt-6 a{ color:#f6d98b; }
+  body.natal [data-svc]{ border-color:#c9a14a; }
+  #natal-luzes{ display:flex; justify-content:space-around; border-top:2px solid #1d5c43; }
+  #natal-luzes i{ width:9px; height:13px; border-radius:50%; background:#ffd34d; box-shadow:0 0 9px currentColor; color:#ffd34d; animation:natalPisca 1.4s infinite alternate; }
+  #natal-luzes i:nth-child(3n+2){ background:#ff5a5a; color:#ff5a5a; animation-delay:.45s; }
+  #natal-luzes i:nth-child(3n){ background:#55d68a; color:#55d68a; animation-delay:.9s; }
+  #natal-neve{ position:fixed; inset:0; overflow:hidden; pointer-events:none; z-index:40; }
+  #natal-neve i{ position:absolute; top:-20px; color:#fff; font-style:normal; opacity:.75; animation:natalCai linear infinite; }
+  @keyframes natalPisca{ to{ opacity:.3; box-shadow:none; } }
+  @keyframes natalCai{ to{ transform:translate(30px,105vh) rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce){ #natal-neve{ display:none; } #natal-luzes i{ animation:none; } }
+</style>`);
+
+function natalEnfeitar(){
+  if(!natalNaEpoca()) return;
+  document.body.classList.add('natal');
+  const logo = root.querySelector('.mb-8');
+  if(!logo) return;
+  root.firstElementChild.insertAdjacentHTML('afterbegin',
+    '<div id="natal-luzes">' + '<i></i>'.repeat(18) + '</div>');
+  logo.insertAdjacentHTML('beforeend',
+    '<div id="natal-faixa"><b>🎄 Feliz Natal! 🎅</b><span>Garanta seu horário para as festas ✨</span></div>');
+  const neve = Array.from({ length: 28 }, (_, i) =>
+    `<i style="left:${(i * 37) % 100}%;font-size:${10 + (i % 4) * 4}px;animation-duration:${7 + (i % 6)}s;animation-delay:-${(i * 13) % 11}s">❄</i>`).join('');
+  root.firstElementChild.insertAdjacentHTML('beforeend', `<div id="natal-neve" aria-hidden="true">${neve}</div>`);
+}
+const natalLoginOriginal = renderLogin;
+renderLogin = function(){ natalLoginOriginal(); natalEnfeitar(); };
+const natalRenderOriginal = render;
+render = function(){ document.body.classList.remove('natal'); return natalRenderOriginal(); };
+
   boot();
 </script>
 </body>
