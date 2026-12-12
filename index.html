@@ -2921,15 +2921,15 @@ render = function(){ document.body.classList.remove('natal'); return natalRender
    CARDS EM DESTAQUE na página inicial
    Para trocar os destaques, mude as palavras abaixo (parte do nome do serviço).
    ===================================================================== */
-const DESTAQUES = ['sobrancelha', 'gel'];
+const DESTAQUES = ['sobrancelha', 'gel', 'extensao de cilios'];
 document.head.insertAdjacentHTML('beforeend', `<style>
-  .destaque{ position:relative; border:2px solid #c9a14a !important; animation:pulinho 2.4s ease-in-out infinite; box-shadow:0 8px 20px rgba(0,0,0,.25); }
-  .destaque::before{ content:'⭐ Destaque'; position:absolute; top:-10px; left:14px; background:#c9a14a; color:#fff; font-size:10px; font-weight:700; border-radius:99px; padding:2px 10px; }
-  .destaque:nth-child(2n){ animation-delay:1.2s; }
-  .destaque:hover{ animation-play-state:paused; }
-  .destaque:active{ transform:scale(.97); animation:none; }
-  @keyframes pulinho{ 0%,60%,100%{ transform:translateY(0); } 70%{ transform:translateY(-9px); } 80%{ transform:translateY(0); } 88%{ transform:translateY(-4px); } 95%{ transform:translateY(0); } }
-  @media (prefers-reduced-motion: reduce){ .destaque{ animation:none; } }
+  #destaques-box{ margin-bottom:22px; border:2px solid #c9a14a; border-radius:20px; padding:18px 14px 14px; position:relative;
+    background:linear-gradient(160deg, rgba(201,161,74,.22), rgba(201,161,74,.06)); box-shadow:0 10px 28px rgba(0,0,0,.28); }
+  #destaques-box .dest-titulo{ position:absolute; top:-13px; left:50%; transform:translateX(-50%); white-space:nowrap;
+    background:#c9a14a; color:#fff; font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; border-radius:99px; padding:4px 16px; }
+  #destaques-box .dest-sub{ text-align:center; font-size:12px; color:#8a6420; margin:4px 0 12px; font-weight:600; }
+  body.natal #destaques-box .dest-sub{ color:#f6d98b; }
+  #destaques-box button, #destaques-box a{ border-color:#c9a14a; }
 </style>`);
 
 const destaqueLoginOriginal = renderLogin;
@@ -2937,13 +2937,17 @@ renderLogin = function(){
   destaqueLoginOriginal();
   const grade = root.querySelector('.fade-in > .grid');
   if(!grade) return;
-  const semAcento = t => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const semAcento = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const cards = [...grade.children].filter(c => {
     const nome = c.querySelector('.truncate');
     return nome && DESTAQUES.some(p => new RegExp('\\b' + p).test(semAcento(nome.textContent)));
   });
-  cards.forEach(c => c.classList.add('destaque'));
-  grade.prepend(...cards);
+  if(!cards.length) return;
+  const caixa = document.createElement('div');
+  caixa.id = 'destaques-box';
+  caixa.innerHTML = '<span class="dest-titulo">⭐ Destaques</span><p class="dest-sub">Os serviços mais procurados</p><div class="grid sm:grid-cols-2 gap-3"></div>';
+  caixa.lastElementChild.append(...cards);
+  grade.parentNode.insertBefore(caixa, grade);
 };
 
   boot();
